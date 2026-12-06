@@ -27,6 +27,11 @@ function problems(line: string): string[] {
   }
   if (!line.startsWith("print(")) found.push("does not print its result");
   if (!line.includes("range(32)")) found.push("triangle size missing");
+  if (/\bimport\b/.test(line)) found.push("must be self-contained, no imports");
+  if (!line.includes("x & y == 0")) found.push("bitwise carve missing");
+  // '&' binds tighter than '==' in Python, so `x & y == 0` reads as
+  // `(x & y) == 0`: a cell is filled exactly when the AND is zero.
+  if (!line.includes("for y in range(32)")) found.push("row generator missing");
   return found;
 }
 

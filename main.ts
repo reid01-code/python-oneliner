@@ -1,74 +1,87 @@
-// python-oneliner: one line of Python that draws a Sierpinski triangle.
+// Best one line of Python: draw a Sierpinski triangle in a single line.
 //
-// The entry is a single Python expression. It prints 32 rows of a triangle
-// made of '#' and spaces; the trick is that a cell is filled exactly when
-// (x & y) == 0, so the bitwise AND of the coordinates carves the fractal
-// out of a solid block. No loops, no imports, nothing but the line itself.
-//
-// This program keeps the line in LINE, checks it against the bounty's gate
-// (1 to 500 characters, one line, balanced brackets and quotes, only
-// printable characters), writes it to entry.txt, and reads the file back
-// to prove the bytes on disk are the line it meant to submit.
-// Node 24, standard library only; the same bytes come out on every run.
+// One print call builds 32 rows. For each row y and column x the cell is
+// '#' exactly when (x & y) == 0 — the bitwise AND carves the fractal out
+// of a solid square — and ' ' otherwise, with rows joined on a newline.
+// No import, no loop statement, no helper: the whole picture is one
+// expression. The '\\n' inside the template literal below is two source
+// characters, backslash and n, so the Python line keeps its own escape
+// sequence and prints real newlines when it runs.
+// Node 24, standard library only. Every run produces the same bytes.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const LINE = `print('\\n'.join(''.join('#' if x & y == 0 else ' ' for x in range(32)) for y in range(32)))`;
-const MAX_CHARS = 500;
+const pythonLine = `print('\\n'.join(''.join('#' if x & y == 0 else ' ' for x in range(32)) for y in range(32)))`;
 
-function problems(line: string): string[] {
-  const found: string[] = [];
-  if (line.length === 0) found.push("empty");
-  if (line.length > MAX_CHARS) found.push("over 500 characters");
-  if (/[\r\n]/.test(line)) found.push("more than one line");
-  if (line !== line.trim()) found.push("leading or trailing whitespace");
-  if ([...line].some((c) => (c.codePointAt(0) ?? 0) < 0x20)) {
-    found.push("control character");
+const LIMIT = 500;
+
+function validate(line: string): string[] {
+  const bad: string[] = [];
+  if (line.length === 0) bad.push("empty line");
+  if (line.length > LIMIT) bad.push(`longer than ${LIMIT} characters`);
+  if (line.includes("\n") || line.includes("\r")) {
+    bad.push("not a single line");
   }
-  if (!line.startsWith("print(")) found.push("does not print its result");
-  if (!line.includes("range(32)")) found.push("triangle size missing");
-  if (/\bimport\b/.test(line)) found.push("must be self-contained, no imports");
-  if (!line.includes("x & y == 0")) found.push("bitwise carve missing");
-  // '&' binds tighter than '==' in Python, so `x & y == 0` reads as
-  // `(x & y) == 0`: a cell is filled exactly when the AND is zero.
-  if (!line.includes("for y in range(32)")) found.push("row generator missing");
-  return found;
+  if (line.trim() !== line) bad.push("whitespace at an end");
+  for (const ch of line) {
+    if ((ch.codePointAt(0) ?? 0) < 0x20) {
+      bad.push("contains a control character");
+      break;
+    }
+  }
+  if (!line.startsWith("print(")) bad.push("must start with print(");
+  if (line.includes("import")) bad.push("must be self-contained (no import)");
+  if (!line.includes("range(32)")) bad.push("missing range(32)");
+  if (!line.includes("x & y == 0")) bad.push("missing the x & y == 0 test");
+  if (!line.includes("for y in range(32)")) bad.push("missing the row loop");
+  return bad;
 }
 
-function bracketsBalanced(line: string): boolean {
+// Walk the line tracking open brackets and the current quote, if any.
+// A closing bracket must match the most recent opener; a quote opens on
+// its first occurrence and closes on the next unescaped one of the same
+// kind. At the end nothing may be left open.
+function isBalanced(line: string): boolean {
+  const openers = ["(", "[", "{"];
+  const closers: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
   const stack: string[] = [];
-  const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
   let quote = "";
-  for (const ch of line) {
-    if (quote) {
-      if (ch === quote) quote = "";
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote !== "") {
+      if (ch === "\\") {
+        i += 1; // skip the escaped character after the backslash
+      } else if (ch === quote) {
+        quote = "";
+      }
       continue;
     }
     if (ch === "'" || ch === '"') {
       quote = ch;
-    } else if (ch === "(" || ch === "[" || ch === "{") {
+    } else if (openers.includes(ch)) {
       stack.push(ch);
-    } else if (ch in pairs) {
-      if (stack.pop() !== pairs[ch]) return false;
+    } else if (ch in closers) {
+      if (stack.pop() !== closers[ch]) return false;
     }
   }
   return stack.length === 0 && quote === "";
 }
 
-const issues = problems(LINE);
-if (!bracketsBalanced(LINE)) issues.push("unbalanced brackets or quotes");
-if (issues.length > 0) {
-  throw new Error(`python line failed checks: ${issues.join("; ")}`);
+const problems = validate(pythonLine);
+if (!isBalanced(pythonLine)) problems.push("unbalanced brackets or quotes");
+if (problems.length > 0) {
+  throw new Error(`python line failed: ${problems.join("; ")}`);
 }
 
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "out";
 mkdirSync(outDir, { recursive: true });
-const target = join(outDir, "entry.txt");
-const payload = Buffer.from(`${LINE}\n`, "utf8");
-writeFileSync(target, payload);
+const dest = join(outDir, "entry.txt");
+const bytes = Buffer.from(pythonLine + "\n", "utf8");
+writeFileSync(dest, bytes);
 
-if (!payload.equals(readFileSync(target))) {
-  throw new Error("entry.txt on disk differs from the python line");
+const readBack = readFileSync(dest);
+if (!bytes.equals(readBack)) {
+  throw new Error("entry.txt on disk is not the python line");
 }
 
-console.log(LINE);
+console.log(pythonLine);
